@@ -77,8 +77,26 @@ exports.Initialize = function (progressDaoInstance, blockDaoInstance, transactio
   tokenMap = tokenMapConfig;
 }
 
+async function readCrawlProgress(networkId) {
+  if (chainType !== 'subchain') {
+    return progressDao.getProgressAsync(networkId);
+  }
+
+  // A lost driver callback prevents the next poll from being scheduled. Only
+  // guard the checkpoint read, before this batch starts writing any records.
+  const timeout = setTimeout(function () {
+    console.error('Crawler checkpoint read exceeded 180 seconds. Exiting to reconnect.');
+    process.exit(1);
+  }, 180000);
+  try {
+    return await progressDao.getProgressAsync(networkId);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 exports.Execute = async function (networkId) {
-  await progressDao.getProgressAsync(networkId)
+  await readCrawlProgress(networkId)
     .then(function (progressInfo) {
       Logger.log('Start a new crawler progress');
       Logger.log('progressInfo:', JSON.stringify(progressInfo));
@@ -117,6 +135,15 @@ exports.Execute = async function (networkId) {
       startTime = +new Date();
       stakeBlockHeight = 0;
       Logger.log('DB block height progress: ' + crawledBlockHeightProgress.toString());
+
+      if (chainType === 'subchain' &&
+          (!Number.isSafeInteger(latestBlockHeight) || latestBlockHeight < crawledBlockHeightProgress)) {
+        // Pending transactions may have been recorded above. Preserve their
+        // count and the saved height until the RPC catches up.
+        targetCrawlHeight = crawledBlockHeightProgress;
+        Logger.log('Skipping block fetch until RPC reports a current finalized height.');
+        return;
+      }
 
       if (latestBlockHeight >= crawledBlockHeightProgress) {
         // get target crawl height
