@@ -77,8 +77,26 @@ exports.Initialize = function (progressDaoInstance, blockDaoInstance, transactio
   tokenMap = tokenMapConfig;
 }
 
+async function readCrawlProgress(networkId) {
+  if (chainType !== 'subchain') {
+    return progressDao.getProgressAsync(networkId);
+  }
+
+  // A lost driver callback prevents the next poll from being scheduled. Only
+  // guard the checkpoint read, before this batch starts writing any records.
+  const timeout = setTimeout(function () {
+    console.error('Crawler checkpoint read exceeded 180 seconds. Exiting to reconnect.');
+    process.exit(1);
+  }, 180000);
+  try {
+    return await progressDao.getProgressAsync(networkId);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 exports.Execute = async function (networkId) {
-  await progressDao.getProgressAsync(networkId)
+  await readCrawlProgress(networkId)
     .then(function (progressInfo) {
       Logger.log('Start a new crawler progress');
       Logger.log('progressInfo:', JSON.stringify(progressInfo));
