@@ -136,6 +136,15 @@ exports.Execute = async function (networkId) {
       stakeBlockHeight = 0;
       Logger.log('DB block height progress: ' + crawledBlockHeightProgress.toString());
 
+      if (chainType === 'subchain' &&
+          (!Number.isSafeInteger(latestBlockHeight) || latestBlockHeight < crawledBlockHeightProgress)) {
+        // Pending transactions may have been recorded above. Preserve their
+        // count and the saved height until the RPC catches up.
+        targetCrawlHeight = crawledBlockHeightProgress;
+        Logger.log('Skipping block fetch until RPC reports a current finalized height.');
+        return;
+      }
+
       if (latestBlockHeight >= crawledBlockHeightProgress) {
         // get target crawl height
         targetCrawlHeight = crawledBlockHeightProgress + maxBlockPerCrawl;
